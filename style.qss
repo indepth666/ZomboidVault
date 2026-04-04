@@ -435,5 +435,28 @@ QWidget[status="error"] {
     border-left: 4px solid #d63031;
 }
 
+/* ==================== PROGRESS BAR ==================== */
+
+QProgressBar {
+    background-color: #f1f8ff;
+    border: 1px solid #dfe6e9;
+    border-radius: 8px;
+    text-align: center;
+    color: #2d3436;
+    font-weight: 600;
+    font-size: 11px;
+    height: 20px;
+    margin: 10px 0;
+}
+
+QProgressBar::chunk {
+    background: qlineargradient(
+        x1: 0, y1: 0, x2: 1, y2: 0,
+        stop: 0 #0984e3,
+        stop: 1 #00b894
+    );
+    border-radius: 7px;
+}
+
 /* ==================== ANIMATIONS (via property) ==================== */
 /* Note: Qt StyleSheets (QSS) do not support CSS transitions/animations */

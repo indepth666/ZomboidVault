@@ -145,13 +145,14 @@ class BackupManager:
 
         return False
 
-    def create_backup(self, world_path: Path, description: str = "Manual backup") -> Path:
+    def create_backup(self, world_path: Path, description: str = "Manual backup", progress_callback=None) -> Path:
         """
         Create a backup of a world.
 
         Args:
             world_path: Path to world directory
             description: Backup description
+            progress_callback: Optional callback(current, total) to report progress
 
         Returns:
             Path to created backup ZIP file
@@ -170,11 +171,20 @@ class BackupManager:
 
         print(f"Creating backup: {zip_file}")
 
+        # Gather files and count them for progress reporting
+        all_files = [f for f in world_path.rglob('*') if f.is_file()]
+        total_files = len(all_files)
+
         with zipfile.ZipFile(zip_file, 'w', zipfile.ZIP_DEFLATED) as zf:
-            for file_path in world_path.rglob('*'):
-                if file_path.is_file():
-                    arcname = file_path.relative_to(world_path.parent)
-                    zf.write(file_path, arcname)
+            for i, file_path in enumerate(all_files):
+                arcname = file_path.relative_to(world_path.parent)
+                zf.write(file_path, arcname)
+                
+                if progress_callback and i % 10 == 0:  # Report every 10 files to reduce overhead
+                    progress_callback(i + 1, total_files)
+
+        if progress_callback:
+            progress_callback(total_files, total_files)
 
         # Save metadata
         metadata = {
