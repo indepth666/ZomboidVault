@@ -20,12 +20,43 @@ from PySide6.QtWidgets import (
     QListWidget, QListWidgetItem, QPushButton, QLabel, QInputDialog,
     QMessageBox, QSpinBox, QGroupBox, QFormLayout, QSplitter,
     QSystemTrayIcon, QMenu, QDialog, QLineEdit, QFileDialog,
-    QDialogButtonBox, QCheckBox, QDoubleSpinBox, QToolBar, QSizePolicy
+    QDialogButtonBox, QCheckBox, QDoubleSpinBox, QToolBar, QSizePolicy,
+    QProgressBar
 )
-from PySide6.QtCore import Qt, QTimer, QSettings, Signal, QSize
+from PySide6.QtCore import Qt, QTimer, QSettings, Signal, QSize, QObject
 from PySide6.QtGui import QFont, QIcon, QAction
 
 from backup_manager import BackupManager
+
+VERSION = "1.0.4"
+
+
+class BackupWorker(QObject):
+    """Worker to handle backup creation in a separate thread."""
+    finished = Signal(object)  # Emits the path of the created backup
+    progress = Signal(int, int)  # current, total
+    error = Signal(str)
+
+    def __init__(self, backup_manager: BackupManager, world_path: Path, description: str):
+        super().__init__()
+        self.backup_manager = backup_manager
+        self.world_path = world_path
+        self.description = description
+
+    def run(self):
+        try:
+            # Use the callback to report progress
+            backup_path = self.backup_manager.create_backup(
+                self.world_path,
+                self.description,
+                progress_callback=self._report_progress
+            )
+            self.finished.emit(backup_path)
+        except Exception as e:
+            self.error.emit(str(e))
+
+    def _report_progress(self, current, total):
+        self.progress.emit(current, total)
 
 
 class WorldsPanel(QWidget):
@@ -133,6 +164,23 @@ class BackupsPanel(QWidget):
         self.info_label.setMinimumHeight(100)
         layout.addWidget(self.info_label)
 
+        # Progress bar for background tasks
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setVisible(False)
+        self.progress_bar.setTextVisible(True)
+        self.progress_bar.setFormat("%p% (%v/%m files)")
+        layout.addWidget(self.progress_bar)
+
+    def set_progress(self, current: int, total: int):
+        """Update the progress bar."""
+        self.progress_bar.setVisible(True)
+        self.progress_bar.setMaximum(total)
+        self.progress_bar.setValue(current)
+
+    def hide_progress(self):
+        """Hide the progress bar."""
+        self.progress_bar.setVisible(False)
+
     def set_world_available(self, has_world: bool):
         if not has_world:
             self.clear_backups(message="Select a world to view backups")
@@ -204,6 +252,8 @@ class MainWindow(QMainWindow):
 
         self.selected_world = None
         self.selected_backup = None
+        self.backup_thread = None
+        self._active_autosaves = []
 
         self.setWindowTitle("ZomboidVault")
         self.setMinimumSize(1000, 700)
@@ -585,8 +635,28 @@ class MainWindow(QMainWindow):
                 self.activateWindow()
 
     def _quit_application(self):
-        """Quit the application completely."""
-        self.tray_icon.hide()
+        """Quit the application completely, ensuring backups are finished."""
+        # Check if any backups are in progress
+        backups_running = False
+        if hasattr(self, '_active_autosaves') and self._active_autosaves:
+            backups_running = True
+        if hasattr(self, 'backup_thread') and self.backup_thread and self.backup_thread.isRunning():
+            backups_running = True
+
+        if backups_running:
+            reply = QMessageBox.question(
+                self,
+                "Backups in Progress",
+                "There are backups still running in the background.\n"
+                "Are you sure you want to quit? This may result in corrupted backup files.",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No
+            )
+            if reply == QMessageBox.No:
+                return
+
+        if self.tray_icon:
+            self.tray_icon.hide()
         QApplication.quit()
 
     def closeEvent(self, event):
@@ -715,39 +785,58 @@ class MainWindow(QMainWindow):
         self.autosave_timer.start(self.autosave_interval_ms)
 
     def _do_autosave(self):
-        """Perform auto-save for active world."""
+        """Perform auto-save for active world using background threads."""
         print(f"\nAuto-save triggered at {datetime.now().strftime('%H:%M:%S')}")
 
         worlds = self.backup_manager.get_worlds()
-        print(f"Total worlds found: {len(worlds)}")
 
         # Use optimized method to get active worlds
         active_world_names = self.backup_manager.get_active_worlds(worlds)
-        print(f"Active worlds (game running): {len(active_world_names)}")
 
         # Get the full world objects for active worlds
         active_worlds = [w for w in worlds if w['name'] in active_world_names]
 
         if active_worlds:
-            for w in active_worlds:
-                print(f"  - Active: {w['name']} ({w['gamemode']})")
-
-            saved_count = 0
             for world in active_worlds:
-                try:
-                    self.backup_manager.create_backup(
-                        world['path'],
-                        description="Auto-save"
-                    )
-                    print(f"Auto-save created for: {world['name']}")
-                    saved_count += 1
+                print(f"  - Starting background auto-save: {world['name']}")
 
-                    # Refresh backups if this world is selected
-                    if self.selected_world and self.selected_world['name'] == world['name']:
-                        self._load_backups(world['name'])
+                # Create thread and worker
+                thread = QThread(self)
+                worker = BackupWorker(
+                    self.backup_manager,
+                    world['path'],
+                    "Auto-save"
+                )
+                worker.moveToThread(thread)
 
-                except Exception as e:
-                    print(f"Auto-save failed: {e}")
+                # Keep references to avoid garbage collection
+                if not hasattr(self, '_active_autosaves'):
+                    self._active_autosaves = []
+                self._active_autosaves.append((thread, worker))
+
+                # Connect signals
+                thread.started.connect(worker.run)
+
+                def on_finished(path, w_name=world['name'], t=thread, wk=worker):
+                    print(f"Auto-save complete for: {w_name}")
+                    if self.selected_world and self.selected_world['name'] == w_name:
+                        self._load_backups(w_name)
+
+                    if hasattr(self, 'tray_icon') and self.tray_icon:
+                        self.tray_icon.showMessage(
+                            "Auto-save complete",
+                            f"Backup created for: {w_name}",
+                            QSystemTrayIcon.Information,
+                            2000
+                        )
+                    
+                    self._check_backup_usage()
+                    t.quit()
+                    if (t, wk) in self._active_autosaves:
+                        self._active_autosaves.remove((t, wk))
+
+                def on_error(err, w_name=world['name'], t=thread, wk=worker):
+                    print(f"Auto-save failed for {w_name}: {err}")
                     if hasattr(self, 'tray_icon') and self.tray_icon:
                         self.tray_icon.showMessage(
                             "Auto-save error",
@@ -755,27 +844,23 @@ class MainWindow(QMainWindow):
                             QSystemTrayIcon.Critical,
                             3000
                         )
+                    t.quit()
+                    if (t, wk) in self._active_autosaves:
+                        self._active_autosaves.remove((t, wk))
 
-            # Show success notification
-            if saved_count > 0 and hasattr(self, 'tray_icon') and self.tray_icon:
-                world_names = ", ".join([w['name'] for w in active_worlds[:2]])
-                if len(active_worlds) > 2:
-                    world_names += f" +{len(active_worlds)-2}"
-                self.tray_icon.showMessage(
-                    "Auto-save complete",
-                    f"Backups created for: {world_names}",
-                    QSystemTrayIcon.Information,
-                    2000
-                )
+                worker.finished.connect(on_finished)
+                worker.error.connect(on_error)
 
-            if saved_count > 0:
-                self._check_backup_usage()
+                # Clean up
+                worker.finished.connect(worker.deleteLater)
+                thread.finished.connect(thread.deleteLater)
+
+                thread.start()
 
             # Reset timer
             self.autosave_start_time = datetime.now()
         else:
             print("No active worlds detected - auto-save skipped")
-            print("Tip: Auto-save only runs when Project Zomboid is running with a loaded world")
             # Reset timer anyway
             self.autosave_start_time = datetime.now()
 
@@ -850,7 +935,7 @@ class MainWindow(QMainWindow):
         self._update_toolbar_state()
 
     def _create_backup(self):
-        """Create a backup for selected world."""
+        """Create a backup for selected world using a background thread."""
         if not self.selected_world:
             return
 
@@ -864,20 +949,49 @@ class MainWindow(QMainWindow):
         if not ok:
             return
 
-        try:
-            self.backup_manager.create_backup(
-                self.selected_world['path'],
-                description
-            )
+        # Disable actions during backup
+        self.new_action.setEnabled(False)
+        self.backups_panel.set_progress(0, 100)  # Show progress bar
 
-            QMessageBox.information(self, "Success", "Backup created successfully!")
+        # Create thread and worker
+        self.backup_thread = QThread()
+        self.backup_worker = BackupWorker(
+            self.backup_manager,
+            self.selected_world['path'],
+            description
+        )
+        self.backup_worker.moveToThread(self.backup_thread)
 
-            # Refresh backups list
+        # Connect signals
+        self.backup_thread.started.connect(self.backup_worker.run)
+        self.backup_worker.progress.connect(self.backups_panel.set_progress)
+        self.backup_worker.finished.connect(self._on_backup_finished)
+        self.backup_worker.error.connect(self._on_backup_error)
+
+        # Clean up
+        self.backup_worker.finished.connect(self.backup_thread.quit)
+        self.backup_worker.finished.connect(self.backup_worker.deleteLater)
+        self.backup_thread.finished.connect(self.backup_thread.deleteLater)
+
+        self.backup_thread.start()
+
+    def _on_backup_finished(self, backup_path):
+        """Handle successful backup completion."""
+        self.new_action.setEnabled(True)
+        self.backups_panel.hide_progress()
+
+        QMessageBox.information(self, "Success", "Backup created successfully!")
+
+        # Refresh backups list
+        if self.selected_world:
             self._load_backups(self.selected_world['name'])
-            self._check_backup_usage()
+        self._check_backup_usage()
 
-        except Exception as e:
-            QMessageBox.critical(self, "Error", f"Failed to create backup:\n{e}")
+    def _on_backup_error(self, error_msg):
+        """Handle backup failure."""
+        self.new_action.setEnabled(True)
+        self.backups_panel.hide_progress()
+        QMessageBox.critical(self, "Error", f"Failed to create backup:\n{error_msg}")
 
     def _restore_backup(self):
         """Restore selected backup."""
