@@ -3,6 +3,7 @@ Simple backup manager for Project Zomboid worlds.
 All core functionality in ~150 lines of straightforward code.
 """
 import shutil
+import tempfile
 import zipfile
 import json
 from pathlib import Path
@@ -238,15 +239,10 @@ class BackupManager:
             if not backup_world_name:
                 backup_world_name = backup_dir.name
 
-            # Filter by world name if specified
-            # Match against the world name, handling both exact matches and prefix matches
-            if world_name:
-                # Check if backup belongs to this world
-                # Try exact match, prefix match, or if world name is in backup name
-                if not (backup_world_name == world_name or
-                        backup_world_name.startswith(world_name + '_') or
-                        world_name in backup_world_name):
-                    continue
+            # Filter by world name if specified (exact match only, to avoid
+            # e.g. "Muldraugh" matching a backup for "Muldraugh2")
+            if world_name and backup_world_name != world_name:
+                continue
 
             # Get creation date
             if 'created' in metadata:
@@ -286,13 +282,22 @@ class BackupManager:
 
         print(f"Restoring backup to: {world_path}")
 
-        # Remove existing world files
-        if world_path.exists():
-            shutil.rmtree(world_path)
-
-        # Extract backup
         with zipfile.ZipFile(backup_path, 'r') as zf:
-            zf.extractall(world_path.parent)
+            if zf.testzip() is not None:
+                raise RuntimeError("Backup archive is corrupted, aborting restore")
+
+            # Extract to a staging area first so a failed/corrupt extraction
+            # never destroys the existing world data.
+            with tempfile.TemporaryDirectory(dir=self.backups_dir) as staging_dir:
+                zf.extractall(staging_dir)
+
+                extracted_world = Path(staging_dir) / world_path.name
+                if not extracted_world.exists():
+                    raise RuntimeError("Backup archive does not contain the expected world data")
+
+                if world_path.exists():
+                    shutil.rmtree(world_path)
+                shutil.move(str(extracted_world), str(world_path))
 
         print("Backup restored successfully")
         return True
