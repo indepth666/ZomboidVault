@@ -102,6 +102,11 @@ def test_backfill_skips_when_unconfigured():
         settings.setValue("custom_zomboid_dir", str(tmp / "Zomboid"))
         settings.sync()  # cloud stays disabled
 
+        # _load_worlds pops a modal "No worlds found" QMessageBox when the
+        # list is empty, which blocks forever in a headless run — so the
+        # test needs at least one world, like test_backfill_queues_missing_only.
+        make_world_and_backup(tmp / "Zomboid", "Muldraugh")
+
         MainWindow._start_cloud_worker = lambda self, op, payload: False
         window = MainWindow(settings=settings)
         window._queue_missing_local_backups()
