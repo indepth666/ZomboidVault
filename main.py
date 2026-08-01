@@ -862,9 +862,20 @@ class MainWindow(QMainWindow):
             )
 
         if op == "download":
-            zip_path = Path(result["download_path"])
-            self._restore_from_path(zip_path, self._download_restore_world)
             temp_dir = Path(result["temp_dir"])
+            # Keep the downloaded backup as a local copy. Without this the
+            # restore only leaves the extracted world — the backup itself
+            # stays "cloud only" in the UI even though it was downloaded.
+            local_dir = None
+            if temp_dir.exists():
+                local_dir = self.backup_manager.backups_dir / temp_dir.name
+                local_dir.mkdir(parents=True, exist_ok=True)
+                for f in temp_dir.iterdir():
+                    if f.is_file():
+                        shutil.copy2(f, local_dir / f.name)
+            zip_path = (local_dir / "save.zip") if local_dir \
+                else Path(result["download_path"])
+            self._restore_from_path(zip_path, self._download_restore_world)
             if temp_dir.exists():
                 shutil.rmtree(temp_dir, ignore_errors=True)
             self._update_cloud_status(self._cloud_summary_text(), "ok")

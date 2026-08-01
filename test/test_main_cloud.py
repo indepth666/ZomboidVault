@@ -14,8 +14,12 @@ corrupt the user's real app settings. QSettings.setPath() is NOT a safe
 escape hatch: it silently does nothing in this PySide6/Qt6 environment
 (verified: fileName() still pointed at the real config).
 """
+import json
+import shutil
 import sys
 import tempfile
+import zipfile
+from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -24,9 +28,19 @@ from PySide6.QtCore import QSettings as QtSettings
 from PySide6.QtWidgets import QApplication
 
 from backup_manager import BackupManager
+import main
 from main import MainWindow, SettingsDialog
 
 app = QApplication([])
+
+
+def silence_dialogs():
+    """Modal boxes would block forever headlessly — make them no-ops."""
+    for name in ("information", "warning", "critical"):
+        setattr(main.QMessageBox, name, staticmethod(lambda *a, **k: None))
+
+
+silence_dialogs()
 
 
 def isolated_settings(tmp: Path) -> QtSettings:
@@ -171,6 +185,106 @@ def test_stale_finished_does_not_clear_replacement():
         print("stale finished does not clear a replaced worker")
 
 
+def test_download_keeps_local_copy():
+    """Downloading a cloud-only backup must leave a local copy.
+
+    Regression: the download worker wrote the zip into a temp dir and
+    _on_cloud_result deleted it after restoring, so the backup stayed
+    "cloud only" in the UI even after it was downloaded and loaded into
+    the game. The downloaded backup must survive in the local Backups
+    folder (merging to "Local + Cloud").
+    """
+    import zipfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        settings = isolated_settings(tmp)
+        settings.setValue("custom_zomboid_dir", str(tmp / "Zomboid"))
+        for key, value in {
+            "cloud_enabled": True,
+            "cloud_endpoint": "https://s3.amazonaws.com",
+            "cloud_bucket": "test-bucket",
+            "cloud_region": "us-east-1",
+            "cloud_access_key": "AKIA-test",
+            "cloud_secret": "secret",
+            "cloud_limit_gb": 1.0,
+            "cloud_min_backups_per_world": 3,
+        }.items():
+            settings.setValue(key, value)
+        settings.sync()
+
+        # A cloud backup made on another device: zip + metadata.json.
+        folder = "Wirmaple73_2026-07-31_16-21-10"
+        cloud_dir = tmp / "cloud" / folder
+        cloud_dir.mkdir(parents=True)
+        src_world = tmp / "src" / "Wirmaple73"
+        src_world.mkdir(parents=True)
+        (src_world / "map.bin").write_bytes(b"map-data")
+        with zipfile.ZipFile(cloud_dir / "save.zip", "w") as zf:
+            for f in src_world.rglob("*"):
+                if f.is_file():
+                    zf.write(f, f.relative_to(src_world.parent))
+        (cloud_dir / "metadata.json").write_text(json.dumps({
+            "world_name": "Wirmaple73",
+            "gamemode": "Sandbox",
+            "description": "cloud backup",
+            "created": datetime.now().isoformat(),
+        }))
+
+        entry = {
+            "folder": folder,
+            "world_name": "Wirmaple73",
+            "metadata": {"world_name": "Wirmaple73", "gamemode": "Sandbox"},
+            "size": (cloud_dir / "save.zip").stat().st_size,
+            "date": datetime.now() - timedelta(days=1),
+            "keys": [f"zomboidvault/Wirmaple73/{folder}/save.zip"],
+            "cloud": True,
+        }
+
+        MainWindow._start_cloud_worker = lambda self, op, payload: False
+        window = MainWindow(settings=settings)
+        window._cloud_backups = [entry]
+        window._cloud_list_loaded = True
+        window._load_worlds()
+        cloud_only = [
+            window.worlds_panel.worlds_list.item(i).data(256)
+            for i in range(window.worlds_panel.worlds_list.count())
+        ]
+        assert any(w.get("cloud_only") for w in cloud_only), \
+            "world must start cloud-only"
+
+        # Simulate the download worker's result: zip in a temp dir.
+        window._download_restore_world = window.selected_world
+        temp_dir = tmp / "ZomboidVault_cloud" / folder
+        temp_dir.mkdir(parents=True)
+        shutil.copy(cloud_dir / "save.zip", temp_dir / "save.zip")
+        window._on_cloud_result({
+            "ok": True, "op": "download",
+            "generation": window._cloud_generation,
+            "download_path": str(temp_dir / "save.zip"),
+            "temp_dir": str(temp_dir), "message": "",
+            "cloud_backups": None, "deleted": None,
+            "failed_dirs": [], "removed": None,
+        })
+
+        # The backup now lives in the local Backups folder...
+        local_copy = window.backup_manager.backups_dir / folder
+        assert (local_copy / "save.zip").exists(), \
+            "downloaded backup must be kept locally"
+
+        # ...and merges to "Local + Cloud" instead of "Cloud only".
+        window._load_backups("Wirmaple73")
+        merged = [
+            window.backups_panel.backups_list.item(i).data(256)
+            for i in range(window.backups_panel.backups_list.count())
+        ]
+        assert len(merged) == 1, merged
+        b = merged[0]
+        assert b.get("cloud") and b.get("backup_dir"), b
+        assert (local_copy / "save.zip") == b["backup_dir"] / "save.zip", b
+        print("downloaded backup is kept locally (Local + Cloud)")
+
+
 def test_accept_releases_running_test_worker():
     """accept() must wait out a still-running test-connection worker.
 
@@ -209,5 +323,6 @@ if __name__ == "__main__":
     test_backfill_skips_when_unconfigured()
     test_cloud_limit_ui_uses_mb()
     test_stale_finished_does_not_clear_replacement()
+    test_download_keeps_local_copy()
     test_accept_releases_running_test_worker()
     print("\nALL TESTS PASSED")
