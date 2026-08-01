@@ -297,6 +297,9 @@ class BackupManager:
 
                 if world_path.exists():
                     shutil.rmtree(world_path)
+                # The gamemode folder may not exist yet on a fresh device
+                # restoring a cloud-only world.
+                world_path.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(extracted_world), str(world_path))
 
         print("Backup restored successfully")
