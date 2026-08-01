@@ -135,6 +135,42 @@ def test_cloud_limit_ui_uses_mb():
     print("cloud limit MB<->GB round-trip OK")
 
 
+def test_stale_finished_does_not_clear_replacement():
+    """A finished signal from a replaced cloud worker must not clear the
+    live one.
+
+    Regression for a startup crash on machines with no local saves: after
+    saving Preferences, _last_cloud_refresh is reset, so auto-selecting a
+    cloud-only world starts a second list worker that replaces the first.
+    The first worker's stale queued 'finished' used to set
+    self.cloud_worker = None while the replacement was still running; the
+    replacement then got finalized from inside its own run() and Qt aborted
+    the process with "QThread: Destroyed while thread is still running".
+    """
+    from main import CloudWorker
+
+    with tempfile.TemporaryDirectory() as tmp:
+        settings = isolated_settings(Path(tmp))
+        # Cloud not configured -> MainWindow starts no worker at all.
+        window = MainWindow(settings=settings)
+        assert window.cloud_worker is None
+
+        old = CloudWorker("list", {"cloud_enabled": False}, {}, 0)
+        new = CloudWorker("list", {"cloud_enabled": False}, {}, 0)
+        # Wire the same connections _start_cloud_worker makes.
+        old.finished.connect(window._on_cloud_worker_finished)
+        new.finished.connect(window._on_cloud_worker_finished)
+        window.cloud_worker = new
+
+        old.finished.emit()   # stale finished from the replaced worker
+        assert window.cloud_worker is new, \
+            "stale finished must not clear the live worker"
+
+        new.finished.emit()   # the live worker finishing clears it
+        assert window.cloud_worker is None
+        print("stale finished does not clear a replaced worker")
+
+
 def test_accept_releases_running_test_worker():
     """accept() must wait out a still-running test-connection worker.
 
@@ -172,5 +208,6 @@ if __name__ == "__main__":
     test_backfill_queues_missing_only()
     test_backfill_skips_when_unconfigured()
     test_cloud_limit_ui_uses_mb()
+    test_stale_finished_does_not_clear_replacement()
     test_accept_releases_running_test_worker()
     print("\nALL TESTS PASSED")

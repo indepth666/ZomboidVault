@@ -358,8 +358,16 @@ class CloudWorker(QThread):
         # Never let the QThread object be destroyed while its thread is
         # still running — Qt aborts the whole process with "QThread:
         # Destroyed while thread is still running". Defensive last resort;
-        # callers are supposed to wait() first.
-        if self.isRunning():
+        # callers are supposed to wait() first. Waiting from the thread's
+        # own run() would deadlock ("Thread tried to wait on itself"),
+        # so skip that case — the worker must stay referenced by
+        # MainWindow until finished (see _on_cloud_worker_finished).
+        try:
+            running = self.isRunning()
+            own_thread = self.isCurrentThread()
+        except RuntimeError:
+            return  # C++ object already destroyed (interpreter shutdown)
+        if running and not own_thread:
             self.wait()
 
     def _emit(self, ok: bool, message: str = "", **extra):
@@ -876,6 +884,15 @@ class MainWindow(QMainWindow):
         self._update_toolbar_state()
 
     def _on_cloud_worker_finished(self):
+        # Only the current worker's finished signal may clear it. A stale
+        # finished from a replaced worker (its result was processed after
+        # a fresh worker started, e.g. right after saving Preferences)
+        # would otherwise drop the live worker's last Python reference
+        # while its thread still runs — the object then gets finalized
+        # from inside its own run(), and Qt aborts the process with
+        # "QThread: Destroyed while thread is still running".
+        if self.sender() is not self.cloud_worker:
+            return
         self.cloud_worker = None
         # Drain backups created while the previous upload was in flight.
         # Only retry automatically after a successful batch, otherwise a
@@ -1722,7 +1739,17 @@ def main():
     window = MainWindow()
     window.show()
 
-    sys.exit(app.exec())
+    code = app.exec()
+
+    # Backstop for quit paths that don't go through closeEvent (e.g. the
+    # OS closing the session). A QThread still running at interpreter
+    # shutdown is destroyed by PySide6 without our __del__ ever running,
+    # and Qt aborts the process with "QThread: Destroyed while thread is
+    # still running". `window` keeps the worker alive, so wait it out.
+    if window.cloud_worker and window.cloud_worker.isRunning():
+        window.cloud_worker.wait()
+
+    sys.exit(code)
 
 
 if __name__ == "__main__":
