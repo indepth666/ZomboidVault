@@ -22,13 +22,95 @@ from PySide6.QtWidgets import (
     QListWidget, QListWidgetItem, QPushButton, QLabel, QInputDialog,
     QMessageBox, QSpinBox, QGroupBox, QFormLayout, QSplitter,
     QSystemTrayIcon, QMenu, QDialog, QLineEdit, QFileDialog,
-    QDialogButtonBox, QCheckBox, QDoubleSpinBox, QToolBar, QSizePolicy
+    QDialogButtonBox, QCheckBox, QDoubleSpinBox, QToolBar, QSizePolicy,
+    QScrollArea, QFrame
 )
-from PySide6.QtCore import Qt, QTimer, QSettings, Signal, QSize, QThread
-from PySide6.QtGui import QFont, QIcon, QAction
+from PySide6.QtCore import Qt, QTimer, QSettings, Signal, QSize, QThread, QRectF, QPointF
+from PySide6.QtGui import (
+    QFont, QIcon, QAction, QPainter, QPixmap, QPen, QColor, QPolygonF
+)
 
 from backup_manager import BackupManager
 from cloud_sync import CloudSyncManager, CloudSyncError, _settings_from_dict
+
+
+def _arrow_head(painter, x, y, direction_deg, length):
+    """Draw two short wing lines at an arrowhead pointing along direction_deg."""
+    import math
+    for delta in (155.0, 205.0):  # direction + 180 +/- 25
+        rad = math.radians(direction_deg + delta)
+        painter.drawLine(
+            QPointF(x, y),
+            QPointF(x + length * math.cos(rad), y - length * math.sin(rad)),
+        )
+
+
+def _toolbar_icon(kind: str) -> QIcon:
+    """Paint a small monochrome toolbar icon in the app's accent color.
+
+    QIcon.fromTheme inherits the desktop icon theme; dark themes return
+    white glyphs that vanish against this app's light toolbar. Hand-painted
+    icons stay visible regardless of the system theme.
+    """
+    accent = QColor("#0984e3")
+    pixmap = QPixmap(40, 40)  # 2x backing, painted in 20x20 logical space
+    pixmap.fill(Qt.transparent)
+
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.scale(2.0, 2.0)
+    pen = QPen(accent)
+    pen.setWidthF(1.5)
+    pen.setCapStyle(Qt.RoundCap)
+    pen.setJoinStyle(Qt.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.NoBrush)
+
+    if kind == "play":
+        painter.setBrush(accent)
+        painter.setPen(Qt.NoPen)
+        painter.drawPolygon(QPolygonF([
+            QPointF(7.2, 5.2), QPointF(7.2, 14.8), QPointF(15.8, 10.0),
+        ]))
+    elif kind == "refresh":
+        # Circular arrow: arc from bottom-right around the top to
+        # bottom-left (gap at the bottom), arrowhead at the top-right.
+        painter.drawArc(QRectF(3.0, 3.0, 14.0, 14.0), 315 * 16, 270 * 16)
+        _arrow_head(painter, 14.5, 5.6, 135.0, 3.0)
+    elif kind == "restore":
+        painter.drawArc(QRectF(5.5, 4.5, 10.0, 10.0), 10 * 16, 170 * 16)
+        _arrow_head(painter, 5.5, 9.5, 180.0, 3.2)
+        painter.drawLine(QPointF(16.2, 6.0), QPointF(16.2, 15.0))
+    elif kind == "folder":
+        back = QPolygonF([
+            QPointF(3.5, 7.0), QPointF(5.5, 7.0), QPointF(8.0, 4.5),
+            QPointF(16.5, 6.5), QPointF(16.5, 14.5), QPointF(3.5, 14.5),
+        ])
+        painter.drawPolygon(back)
+        front = QPolygonF([
+            QPointF(3.5, 10.5), QPointF(16.5, 10.5),
+            QPointF(16.5, 15.5), QPointF(3.5, 15.5),
+        ])
+        painter.drawPolygon(front)
+    elif kind == "new":
+        painter.drawRoundedRect(QRectF(3.5, 3.5, 13.0, 13.0), 2.5, 2.5)
+        painter.drawRoundedRect(QRectF(5.5, 11.5, 9.0, 5.0), 1.5, 1.5)
+        painter.drawRoundedRect(QRectF(11.0, 4.8, 5.0, 3.8), 1.0, 1.0)
+    elif kind == "delete":
+        painter.drawLine(QPointF(8.5, 3.8), QPointF(11.5, 3.8))       # handle
+        painter.drawLine(QPointF(5.2, 6.0), QPointF(14.8, 6.0))       # lid
+        body = QPolygonF([
+            QPointF(7.4, 6.0), QPointF(6.9, 16.0),
+            QPointF(13.1, 16.0), QPointF(12.6, 6.0),
+        ])
+        painter.drawPolygon(body)
+        painter.drawLine(QPointF(9.3, 8.0), QPointF(9.3, 13.8))
+        painter.drawLine(QPointF(10.7, 8.0), QPointF(10.7, 13.8))
+
+    painter.end()
+    # The 40x40 backing then displays as a crisp 20x20 icon on HiDPI screens.
+    pixmap.setDevicePixelRatio(2.0)
+    return QIcon(pixmap)
 
 
 class WorldsPanel(QWidget):
@@ -366,20 +448,22 @@ class MainWindow(QMainWindow):
         toolbar.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.addToolBar(Qt.TopToolBarArea, toolbar)
 
-        # Backup management group
-        self.new_action = QAction(QIcon.fromTheme("document-save"), "New", self)
+        # Backup management group (icons are hand-painted: QIcon.fromTheme
+        # picks up the desktop theme, which renders white on dark themes and
+        # vanishes against this light toolbar)
+        self.new_action = QAction(_toolbar_icon("new"), "New", self)
         self.new_action.setShortcut("Ctrl+N")
         self.new_action.setToolTip("Create new backup (Ctrl+N)")
         self.new_action.triggered.connect(self._create_backup)
         toolbar.addAction(self.new_action)
 
-        self.restore_action = QAction(QIcon.fromTheme("document-revert"), "Restore", self)
+        self.restore_action = QAction(_toolbar_icon("restore"), "Restore", self)
         self.restore_action.setShortcut("Ctrl+R")
         self.restore_action.setToolTip("Restore selected backup (Ctrl+R)")
         self.restore_action.triggered.connect(self._restore_backup)
         toolbar.addAction(self.restore_action)
 
-        self.delete_action = QAction(QIcon.fromTheme("edit-delete"), "Delete", self)
+        self.delete_action = QAction(_toolbar_icon("delete"), "Delete", self)
         self.delete_action.setShortcut("Del")
         self.delete_action.setToolTip("Delete selected backup (Del)")
         self.delete_action.triggered.connect(self._delete_backup)
@@ -388,13 +472,13 @@ class MainWindow(QMainWindow):
         toolbar.addSeparator()
 
         # Navigation group
-        self.refresh_action = QAction(QIcon.fromTheme("view-refresh"), "Refresh", self)
+        self.refresh_action = QAction(_toolbar_icon("refresh"), "Refresh", self)
         self.refresh_action.setShortcut("F5")
         self.refresh_action.setToolTip("Refresh worlds list (F5)")
         self.refresh_action.triggered.connect(self._load_worlds)
         toolbar.addAction(self.refresh_action)
 
-        self.explorer_action = QAction(QIcon.fromTheme("folder"), "Open Folder", self)
+        self.explorer_action = QAction(_toolbar_icon("folder"), "Open Folder", self)
         self.explorer_action.setToolTip("Open backups folder in file manager")
         self.explorer_action.triggered.connect(self._open_backups_directory)
         toolbar.addAction(self.explorer_action)
@@ -402,7 +486,7 @@ class MainWindow(QMainWindow):
         toolbar.addSeparator()
 
         # Game control group
-        self.launch_game_action = QAction(QIcon.fromTheme("media-playback-start"), "Start Game", self)
+        self.launch_game_action = QAction(_toolbar_icon("play"), "Start Game", self)
         self.launch_game_action.setToolTip("Launch Project Zomboid via Steam")
         self.launch_game_action.triggered.connect(self._launch_game)
         toolbar.addAction(self.launch_game_action)
@@ -1365,7 +1449,6 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
 
         self.setWindowTitle("Preferences")
-        self.resize(620, 680)
         self._test_worker = None
         cloud_config = cloud_config or {}
         self.default_path = default_path
@@ -1373,12 +1456,25 @@ class SettingsDialog(QDialog):
 
         layout = QVBoxLayout(self)
 
+        # The settings content lives in a scroll area so the dialog fits on
+        # short screens (the cloud section pushed it past ~680 px).
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.viewport().setStyleSheet("background-color: white;")
+
+        content = QWidget()
+        content.setStyleSheet("background-color: white;")
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(4, 0, 8, 0)
+
         info_label = QLabel(
             "Choose which Zomboid folder the app should use.\n"
             "Stick with the auto-detected path if you are unsure."
         )
         info_label.setWordWrap(True)
-        layout.addWidget(info_label)
+        content_layout.addWidget(info_label)
 
         form_layout = QFormLayout()
 
@@ -1418,7 +1514,7 @@ class SettingsDialog(QDialog):
         self.min_per_world_spin.setValue(min_backups_per_world)
         form_layout.addRow("Keep at least per world:", self.min_per_world_spin)
 
-        layout.addLayout(form_layout)
+        content_layout.addLayout(form_layout)
 
         # --- Cloud backup settings (Cloudflare R2 / S3-compatible) ---
         cloud_group = QGroupBox("Cloud backup (Cloudflare R2)")
@@ -1474,7 +1570,10 @@ class SettingsDialog(QDialog):
         note_label.setStyleSheet("color: #636e72; font-size: 11px;")
         cloud_form.addRow("", note_label)
 
-        layout.addWidget(cloud_group)
+        content_layout.addWidget(cloud_group)
+
+        scroll.setWidget(content)
+        layout.addWidget(scroll, 1)
 
         button_box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         button_box.accepted.connect(self.accept)
@@ -1483,6 +1582,15 @@ class SettingsDialog(QDialog):
 
         self._toggle_custom_path(self.default_checkbox.isChecked())
         self._set_cloud_fields_enabled(self.cloud_enabled_check.isChecked())
+
+        # Clamp the initial height to the screen so the dialog is never
+        # taller than the display; the scroll area covers the rest.
+        screen = self.screen()
+        available = screen.availableGeometry() if screen is not None else None
+        height = 680
+        if available is not None:
+            height = min(height, max(400, available.height() - 80))
+        self.resize(620, height)
 
     def _set_cloud_fields_enabled(self, enabled: bool):
         for widget in (
