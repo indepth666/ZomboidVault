@@ -148,3 +148,6 @@ Thumbs.db
 
 # Claude Code
 .claude/
+
+# Local reference docs (downloaded Cloudflare docs, too large for git)
+ref/
