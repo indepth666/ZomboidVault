@@ -52,6 +52,10 @@ Alternatively, use the same method as Linux/macOS above.
 
 When the folder exceeds the limit, the app deletes the oldest backups per world without going below the minimum, then notifies you. If space is still tight, a warning prompts you to raise the limit or remove files manually.
 
+## Starting minimized to the tray
+
+Run `python main.py --minimized` to launch the app directly to the system tray instead of opening the main window. This is useful for autostart entries (e.g. an XDG `.desktop` file in `~/.config/autostart/` on Linux, the Startup folder on Windows, or a LaunchAgent on macOS) so the app doesn't pop up a window every time you log in.
+
 ## Tips
 
 - The header above the world list shows the combined backup size for the selected world.
