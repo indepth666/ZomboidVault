@@ -28,7 +28,7 @@ from PySide6.QtGui import QFont, QIcon, QAction
 
 from backup_manager import BackupManager
 
-VERSION = "1.0.4"
+VERSION = "1.0.5"
 
 
 class BackupWorker(QObject):
@@ -1200,12 +1200,14 @@ class SettingsDialog(QDialog):
 def main():
     """Application entry point."""
     app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
 
     app.setApplicationName("ZomboidVault")
     app.setOrganizationName("ZomboidVault")
 
     window = MainWindow()
-    window.show()
+    if "--minimized" not in sys.argv:
+        window.show()
 
     sys.exit(app.exec())
 
