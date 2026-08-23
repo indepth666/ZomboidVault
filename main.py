@@ -32,6 +32,15 @@ from autostart import is_autostart_enabled, set_autostart_enabled
 VERSION = "1.0.5"
 
 
+def resource_path(filename: str) -> Path:
+    """Resolve bundled resources both from source and from PyInstaller."""
+    bundle_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return bundle_dir / filename
+
+
+APP_ICON_PATH = resource_path("backpack_tray_icon.ico")
+
+
 class BackupWorker(QObject):
     """Worker to handle backup creation in a separate thread."""
     finished = Signal(object)  # Emits the path of the created backup
@@ -599,9 +608,9 @@ class MainWindow(QMainWindow):
         # Create tray icon
         self.tray_icon = QSystemTrayIcon(self)
 
-        # Try to use a built-in icon or create a simple one
-        # Using application icon or a default one
-        icon = QIcon.fromTheme("document-save", QIcon.fromTheme("application-x-executable"))
+        icon = QIcon(str(APP_ICON_PATH))
+        if icon.isNull():
+            icon = QIcon.fromTheme("document-save", QIcon.fromTheme("application-x-executable"))
         self.tray_icon.setIcon(icon)
 
         # Create tray menu
@@ -1223,6 +1232,7 @@ def main():
 
     app.setApplicationName("ZomboidVault")
     app.setOrganizationName("ZomboidVault")
+    app.setWindowIcon(QIcon(str(APP_ICON_PATH)))
 
     window = MainWindow()
     if "--minimized" not in sys.argv:

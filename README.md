@@ -1,5 +1,9 @@
 # ZomboidVault
 
+<p align="center">
+  <img src=".github/assets/backpack_tray_icon.png" alt="ZomboidVault backpack icon" width="128">
+</p>
+
 Lightweight PySide6 desktop app to back up Project Zomboid saves. It lists worlds, creates/restores ZIP backups, and runs an optional auto-save timer. The entire app lives in `main.py` + `backup_manager.py` with one dependency (PySide6).
 
 Inspired by [PZSaveManager](https://github.com/Wirmaple73/PZSaveManager).
