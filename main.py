@@ -29,7 +29,7 @@ from PySide6.QtGui import QFont, QIcon, QAction
 from backup_manager import BackupManager
 from autostart import is_autostart_enabled, set_autostart_enabled
 
-VERSION = "1.0.5"
+VERSION = "1.0.6-dev"
 
 
 def resource_path(filename: str) -> Path:
