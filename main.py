@@ -23,10 +23,11 @@ from PySide6.QtWidgets import (
     QDialogButtonBox, QCheckBox, QDoubleSpinBox, QToolBar, QSizePolicy,
     QProgressBar
 )
-from PySide6.QtCore import Qt, QTimer, QSettings, Signal, QSize, QObject
+from PySide6.QtCore import Qt, QTimer, QSettings, Signal, QSize, QObject, QThread
 from PySide6.QtGui import QFont, QIcon, QAction
 
 from backup_manager import BackupManager
+from autostart import is_autostart_enabled, set_autostart_enabled
 
 VERSION = "1.0.5"
 
@@ -409,6 +410,7 @@ class MainWindow(QMainWindow):
             backup_limit_gb=self.backup_limit_gb,
             min_backups_per_world=self.min_backups_per_world,
             autosave_interval=autosave_interval,
+            autostart_enabled=is_autostart_enabled(),
             parent=self
         )
 
@@ -428,6 +430,15 @@ class MainWindow(QMainWindow):
 
             self.min_backups_per_world = dialog.get_min_backups_per_world()
             self.settings.setValue("min_backups_per_world", self.min_backups_per_world)
+
+            try:
+                set_autostart_enabled(dialog.should_start_at_login())
+            except OSError as exc:
+                QMessageBox.warning(
+                    self,
+                    "Startup setting failed",
+                    f"The system startup entry could not be updated:\n{exc}"
+                )
 
             new_interval = dialog.get_autosave_interval()
             if new_interval != self.settings.value("autosave_interval", 10, int):
@@ -1073,6 +1084,7 @@ class SettingsDialog(QDialog):
         backup_limit_gb: float,
         min_backups_per_world: int,
         autosave_interval: int,
+        autostart_enabled: bool,
         parent=None,
     ):
         super().__init__(parent)
@@ -1110,6 +1122,10 @@ class SettingsDialog(QDialog):
         self.tray_checkbox = QCheckBox("Keep app in system tray when closing the window")
         self.tray_checkbox.setChecked(minimize_to_tray)
         form_layout.addRow("Tray behavior:", self.tray_checkbox)
+
+        self.autostart_checkbox = QCheckBox("Launch ZomboidVault when I log in")
+        self.autostart_checkbox.setChecked(autostart_enabled)
+        form_layout.addRow("System startup:", self.autostart_checkbox)
 
         self.autosave_spin = QSpinBox()
         self.autosave_spin.setRange(1, 120)
@@ -1162,6 +1178,9 @@ class SettingsDialog(QDialog):
 
     def should_minimize_to_tray(self) -> bool:
         return self.tray_checkbox.isChecked()
+
+    def should_start_at_login(self) -> bool:
+        return self.autostart_checkbox.isChecked()
 
     def get_backup_limit_gb(self) -> float:
         return float(self.limit_spin.value())

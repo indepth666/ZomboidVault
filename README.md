@@ -47,6 +47,7 @@ Alternatively, use the same method as Linux/macOS above.
 `Settings → Preferences` lets you customize:
 - Zomboid data folder location.
 - Whether closing the window minimizes to the system tray.
+- Whether ZomboidVault launches automatically when you log in.
 - Maximum `Backups` folder size (default 5 GB).
 - Minimum backups to keep per world during auto-cleanup (default 3).
 
@@ -54,7 +55,9 @@ When the folder exceeds the limit, the app deletes the oldest backups per world 
 
 ## Starting minimized to the tray
 
-Run `python main.py --minimized` to launch the app directly to the system tray instead of opening the main window. This is useful for autostart entries (e.g. an XDG `.desktop` file in `~/.config/autostart/` on Linux, the Startup folder on Windows, or a LaunchAgent on macOS) so the app doesn't pop up a window every time you log in.
+Enable **Launch ZomboidVault when I log in** in `Settings → Preferences` to install the appropriate user-level startup entry on Linux, Windows, or macOS. The app starts directly in the system tray instead of opening the main window.
+
+You can also run `python main.py --minimized` manually to get the same minimized behavior.
 
 ## Tips
 
