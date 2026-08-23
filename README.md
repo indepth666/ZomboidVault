@@ -8,6 +8,14 @@ Lightweight PySide6 desktop app to back up Project Zomboid saves. It lists world
 
 Inspired by [PZSaveManager](https://github.com/Wirmaple73/PZSaveManager).
 
+## Latest Release
+
+**ZomboidVault v1.0.5 is now available.** Windows users can download the ready-to-run executable without installing Python:
+
+[Download ZomboidVault.exe for Windows](https://github.com/indepth666/ZomboidVault/releases/latest/download/ZomboidVault.exe)
+
+See the [latest release notes](https://github.com/indepth666/ZomboidVault/releases/latest) for details.
+
 ## Screenshot
 
 ![ZomboidVault Main Window](.github/screenshots/main.png)
@@ -36,7 +44,7 @@ python main.py
 
 ### Windows
 
-For convenience, a standalone `.exe` is available: download `ZomboidVault-Windows.exe` from the [Releases](https://github.com/indepth666/ZomboidVault/releases) page and run it directly.
+Download the latest standalone [ZomboidVault.exe](https://github.com/indepth666/ZomboidVault/releases/latest/download/ZomboidVault.exe) and run it directly. Python is not required.
 
 Alternatively, use the same method as Linux/macOS above.
 
