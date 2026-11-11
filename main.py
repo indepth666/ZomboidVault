@@ -658,7 +658,7 @@ class MainWindow(QMainWindow):
         self.tray_icon.showMessage(
             "ZomboidVault",
             "The app keeps running in the background",
-            QSystemTrayIcon.Information,
+            self.tray_icon.icon(),
             2000
         )
 
@@ -705,7 +705,7 @@ class MainWindow(QMainWindow):
             self.tray_icon.showMessage(
                 "ZomboidVault",
                 "The app keeps running in the background.\nUse 'Quit' in the menu to exit.",
-                QSystemTrayIcon.Information,
+                self.tray_icon.icon(),
                 2000
             )
         else:
@@ -864,7 +864,7 @@ class MainWindow(QMainWindow):
                         self.tray_icon.showMessage(
                             "Auto-save complete",
                             f"Backup created for: {w_name}",
-                            QSystemTrayIcon.Information,
+                            self.tray_icon.icon(),  # not Information: GNOME would keep a blue "i" in the tray
                             2000
                         )
                     
@@ -879,7 +879,7 @@ class MainWindow(QMainWindow):
                         self.tray_icon.showMessage(
                             "Auto-save error",
                             f"Failed to back up {world['name']}",
-                            QSystemTrayIcon.Critical,
+                            self.tray_icon.icon(),
                             3000
                         )
                     t.quit()
