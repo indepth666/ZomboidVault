@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QSpinBox, QGroupBox, QFormLayout, QSplitter,
     QSystemTrayIcon, QMenu, QDialog, QLineEdit, QFileDialog,
     QDialogButtonBox, QCheckBox, QDoubleSpinBox, QToolBar, QSizePolicy,
-    QProgressBar
+    QProgressBar, QStyle
 )
 from PySide6.QtCore import Qt, QTimer, QSettings, Signal, QSize, QObject, QThread
 from PySide6.QtGui import QFont, QIcon, QAction
@@ -288,8 +288,26 @@ class MainWindow(QMainWindow):
         configure_action.triggered.connect(self._open_settings_dialog)
         settings_menu.addAction(configure_action)
 
+    def _toolbar_icon(self, theme_name: str, fallback: QStyle.StandardPixmap) -> QIcon:
+        """Theme icon when available (Linux), else a built-in Qt icon (Windows/macOS)."""
+        return QIcon.fromTheme(theme_name, self.style().standardIcon(fallback))
+
+    @staticmethod
+    def _use_light_icon_theme():
+        """The app uses a light stylesheet: swap a dark icon theme (white glyphs,
+        e.g. breeze-dark) for its light variant so toolbar icons stay visible."""
+        theme = QIcon.themeName()
+        if not theme.lower().endswith("-dark"):
+            return
+        light = theme[:-len("-dark")]
+        for base in QIcon.themeSearchPaths():
+            if (Path(base) / light / "index.theme").exists():
+                QIcon.setThemeName(light)
+                return
+
     def _create_toolbar(self):
         """Top toolbar exposing main actions with icons/hotkeys."""
+        self._use_light_icon_theme()
         toolbar = QToolBar("Main actions")
         toolbar.setMovable(False)
         toolbar.setIconSize(QSize(20, 20))
@@ -297,19 +315,19 @@ class MainWindow(QMainWindow):
         self.addToolBar(Qt.TopToolBarArea, toolbar)
 
         # Backup management group
-        self.new_action = QAction(QIcon.fromTheme("document-save"), "New", self)
+        self.new_action = QAction(self._toolbar_icon("document-save", QStyle.SP_DialogSaveButton), "New", self)
         self.new_action.setShortcut("Ctrl+N")
         self.new_action.setToolTip("Create new backup (Ctrl+N)")
         self.new_action.triggered.connect(self._create_backup)
         toolbar.addAction(self.new_action)
 
-        self.restore_action = QAction(QIcon.fromTheme("document-revert"), "Restore", self)
+        self.restore_action = QAction(self._toolbar_icon("document-revert", QStyle.SP_ArrowBack), "Restore", self)
         self.restore_action.setShortcut("Ctrl+R")
         self.restore_action.setToolTip("Restore selected backup (Ctrl+R)")
         self.restore_action.triggered.connect(self._restore_backup)
         toolbar.addAction(self.restore_action)
 
-        self.delete_action = QAction(QIcon.fromTheme("edit-delete"), "Delete", self)
+        self.delete_action = QAction(self._toolbar_icon("edit-delete", QStyle.SP_TrashIcon), "Delete", self)
         self.delete_action.setShortcut("Del")
         self.delete_action.setToolTip("Delete selected backup (Del)")
         self.delete_action.triggered.connect(self._delete_backup)
@@ -318,13 +336,13 @@ class MainWindow(QMainWindow):
         toolbar.addSeparator()
 
         # Navigation group
-        self.refresh_action = QAction(QIcon.fromTheme("view-refresh"), "Refresh", self)
+        self.refresh_action = QAction(self._toolbar_icon("view-refresh", QStyle.SP_BrowserReload), "Refresh", self)
         self.refresh_action.setShortcut("F5")
         self.refresh_action.setToolTip("Refresh worlds list (F5)")
         self.refresh_action.triggered.connect(self._load_worlds)
         toolbar.addAction(self.refresh_action)
 
-        self.explorer_action = QAction(QIcon.fromTheme("folder"), "Open Folder", self)
+        self.explorer_action = QAction(self._toolbar_icon("folder", QStyle.SP_DirOpenIcon), "Open Folder", self)
         self.explorer_action.setToolTip("Open backups folder in file manager")
         self.explorer_action.triggered.connect(self._open_backups_directory)
         toolbar.addAction(self.explorer_action)
@@ -332,7 +350,7 @@ class MainWindow(QMainWindow):
         toolbar.addSeparator()
 
         # Game control group
-        self.launch_game_action = QAction(QIcon.fromTheme("media-playback-start"), "Start Game", self)
+        self.launch_game_action = QAction(self._toolbar_icon("media-playback-start", QStyle.SP_MediaPlay), "Start Game", self)
         self.launch_game_action.setToolTip("Launch Project Zomboid via Steam")
         self.launch_game_action.triggered.connect(self._launch_game)
         toolbar.addAction(self.launch_game_action)
