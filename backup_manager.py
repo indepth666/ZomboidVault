@@ -11,6 +11,9 @@ from datetime import datetime
 from typing import Optional
 import platform
 
+# A world is considered active if a key file was modified within this many seconds
+ACTIVE_THRESHOLD_SECONDS = 60
+
 
 class BackupManager:
     """Manages Project Zomboid world backups with minimal complexity."""
@@ -89,7 +92,7 @@ class BackupManager:
         Get set of active world names (using file modification time).
 
         A world is considered active if any of its files have been modified
-        in the last 20 seconds. This is fast and cross-platform.
+        in the last ACTIVE_THRESHOLD_SECONDS seconds. This is fast and cross-platform.
 
         Args:
             worlds: List of world dicts from get_worlds()
@@ -99,7 +102,7 @@ class BackupManager:
         """
         active_worlds = set()
         now = datetime.now().timestamp()
-        threshold = 20  # seconds - consider world active if modified in last 20 seconds
+        threshold = ACTIVE_THRESHOLD_SECONDS
 
         for world in worlds:
             world_path = world['path']
@@ -128,7 +131,7 @@ class BackupManager:
         Fast and cross-platform alternative to file locking.
         """
         now = datetime.now().timestamp()
-        threshold = 20  # seconds
+        threshold = ACTIVE_THRESHOLD_SECONDS
 
         # Check key files that get updated during gameplay
         key_files = [
